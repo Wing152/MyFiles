@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Valen AI Assistant
 Comment=AI assistant that speaks, listens, and helps you with your Linux system.
-Exec=bash -c "cd $(pwd) && npm run dev & sleep 5 && xdg-open http://localhost:3000/chat/valen-assistant?startup=true"
+Exec=$(pwd)/start-assistant.sh
 Icon=utilities-terminal
 Terminal=false
 Type=Application

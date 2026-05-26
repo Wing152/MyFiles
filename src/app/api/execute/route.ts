@@ -18,11 +18,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No command provided" }, { status: 400 });
     }
 
-    // Basic security check: ensure it starts with an allowed command
-    const isAllowed = ALLOWED_COMMANDS.some(cmd => command.startsWith(cmd));
+    // Basic security check: ensure it matches an allowed command exactly (no chaining allowed)
+    const isAllowed = ALLOWED_COMMANDS.some(cmd => {
+      // Allow the command itself or the command with arguments, but prevent chaining
+      if (command === cmd) return true;
+      if (command.startsWith(cmd + " ")) {
+        const remaining = command.slice(cmd.length);
+        // Disallow common shell chaining characters
+        return !/[;&|>]/.test(remaining);
+      }
+      return false;
+    });
 
     if (!isAllowed) {
-       return NextResponse.json({ error: "Command not permitted. Only whitelisted commands are allowed for security." }, { status: 403 });
+       return NextResponse.json({ error: "Command not permitted. Only specific whitelisted commands without chaining are allowed for security." }, { status: 403 });
     }
 
     const { stdout, stderr } = await execPromise(command);

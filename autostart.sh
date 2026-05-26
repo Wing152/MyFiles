@@ -6,6 +6,9 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 # Update the .desktop file with the correct path
 sed -i "s|\$(pwd)|$SCRIPT_DIR|g" "$SCRIPT_DIR/valen-assistant.desktop"
 
+# Ensure start script is executable
+chmod +x "$SCRIPT_DIR/start-assistant.sh"
+
 # Create autostart directory if it doesn't exist
 mkdir -p ~/.config/autostart
 

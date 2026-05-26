@@ -136,15 +136,20 @@ export default function ChatPage() {
 
       if (data.tool_calls && data.tool_calls.length > 0) {
         // Handle tool calls
+        let updatedMessages = [...currentMessages];
+
         for (const toolCall of data.tool_calls) {
           if (toolCall.function.name === "execute_command") {
             const args = JSON.parse(toolCall.function.arguments);
 
-            // Log tool call in chat
-            setMessages(prev => [...prev, {
-              role: "assistant",
-              content: `Executing system command: ${args.command}`
-            }]);
+            const assistantToolCallMessage = {
+              role: "assistant" as const,
+              content: `Executing system command: ${args.command}`,
+              tool_calls: [toolCall]
+            };
+
+            setMessages(prev => [...prev, assistantToolCallMessage]);
+            updatedMessages.push(assistantToolCallMessage as any);
 
             const execResponse = await fetch("/api/execute", {
               method: "POST",
@@ -153,7 +158,6 @@ export default function ChatPage() {
             });
             const execData = await execResponse.json();
 
-            // Add tool result to messages
             const toolResultMessage: Message = {
               role: "tool",
               tool_call_id: toolCall.id,
@@ -161,18 +165,22 @@ export default function ChatPage() {
               content: execData.output || execData.error || "Command executed successfully.",
             };
 
+            setMessages(prev => [...prev, toolResultMessage]);
+            updatedMessages.push(toolResultMessage);
+
             // Recursively call chat to process tool result
             const nextResponse = await fetch("/api/chat", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                messages: [...currentMessages, { role: "assistant", content: null, tool_calls: [toolCall] } as any, toolResultMessage],
+                messages: updatedMessages,
                 mentorId: id,
               }),
             });
             const nextData = await nextResponse.json();
             if (nextData.message) {
-              setMessages((prev) => [...prev, { role: "assistant", content: nextData.message }]);
+              const finalAssistantMessage = { role: "assistant" as const, content: nextData.message };
+              setMessages((prev) => [...prev, finalAssistantMessage]);
             }
           }
         }
