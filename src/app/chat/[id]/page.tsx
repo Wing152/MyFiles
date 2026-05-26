@@ -5,14 +5,16 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { Glow } from "@/components/ui/Glow";
 import { mentors } from "@/lib/mentors";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, Send, Sparkles, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 interface Message {
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "tool";
   content: string;
+  tool_call_id?: string;
+  name?: string;
 }
 
 export default function ChatPage() {
@@ -21,43 +23,160 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [isVoiceEnabled, setIsVoiceEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        recognitionRef.current = new SpeechRecognition();
+        recognitionRef.current.continuous = false;
+        recognitionRef.current.interimResults = false;
+        recognitionRef.current.lang = "en-US";
+
+        recognitionRef.current.onresult = (event: any) => {
+          const transcript = event.results[0][0].transcript;
+          setInput(transcript);
+          setIsListening(false);
+        };
+
+        recognitionRef.current.onerror = (event: any) => {
+          console.error("Speech recognition error:", event.error);
+          setIsListening(false);
+        };
+
+        recognitionRef.current.onend = () => {
+          setIsListening(false);
+        };
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (mentor && messages.length === 0) {
+      const isStartup = new URLSearchParams(window.location.search).get("startup") === "true";
+      const greeting = isStartup
+        ? `Welcome back. Valen OS is now online and ready to assist you. What shall we accomplish today?`
+        : `Greetings, seeker. I am ${mentor.name}. I sense your presence and your desire for ${mentor.role === 'Master Strategist' ? 'clarity' : 'growth'}. How may I serve your journey today?`;
+
       setMessages([
         {
           role: "assistant",
-          content: `Greetings, seeker. I am ${mentor.name}. I sense your presence and your desire for ${mentor.role === 'Master Strategist' ? 'clarity' : 'growth'}. How may I serve your journey today?`,
+          content: greeting,
         },
       ]);
+
+      if (isStartup) {
+        setIsVoiceEnabled(true);
+      }
     }
   }, [mentor]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+    // Speak the last assistant message if voice is enabled
+    const lastMessage = messages[messages.length - 1];
+    if (isVoiceEnabled && lastMessage?.role === "assistant") {
+      speak(lastMessage.content);
+    }
+  }, [messages, isVoiceEnabled]);
 
-    const userMessage = { role: "user" as const, content: input };
-    setMessages((prev) => [...prev, userMessage]);
-    setInput("");
+  const speak = (text: string) => {
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      // Cancel any ongoing speech
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 0.9;
+      utterance.pitch = 1;
+      window.speechSynthesis.speak(utterance);
+    }
+  };
+
+  const toggleListening = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+    } else {
+      try {
+        recognitionRef.current?.start();
+        setIsListening(true);
+      } catch (error) {
+        console.error("Failed to start speech recognition:", error);
+      }
+    }
+  };
+
+  const handleSend = async (customInput?: string) => {
+    const textToSend = customInput || input;
+    if (!textToSend.trim() || isLoading) return;
+
+    const userMessage = { role: "user" as const, content: textToSend };
+    if (!customInput) {
+      setMessages((prev) => [...prev, userMessage]);
+      setInput("");
+    }
     setIsLoading(true);
 
     try {
+      const currentMessages = customInput ? messages : [...messages, userMessage];
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: [...messages, userMessage],
+          messages: currentMessages,
           mentorId: id,
         }),
       });
 
       const data = await response.json();
-      if (data.message) {
+
+      if (data.tool_calls && data.tool_calls.length > 0) {
+        // Handle tool calls
+        for (const toolCall of data.tool_calls) {
+          if (toolCall.function.name === "execute_command") {
+            const args = JSON.parse(toolCall.function.arguments);
+
+            // Log tool call in chat
+            setMessages(prev => [...prev, {
+              role: "assistant",
+              content: `Executing system command: ${args.command}`
+            }]);
+
+            const execResponse = await fetch("/api/execute", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ command: args.command }),
+            });
+            const execData = await execResponse.json();
+
+            // Add tool result to messages
+            const toolResultMessage: Message = {
+              role: "tool",
+              tool_call_id: toolCall.id,
+              name: "execute_command",
+              content: execData.output || execData.error || "Command executed successfully.",
+            };
+
+            // Recursively call chat to process tool result
+            const nextResponse = await fetch("/api/chat", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                messages: [...currentMessages, { role: "assistant", content: null, tool_calls: [toolCall] } as any, toolResultMessage],
+                mentorId: id,
+              }),
+            });
+            const nextData = await nextResponse.json();
+            if (nextData.message) {
+              setMessages((prev) => [...prev, { role: "assistant", content: nextData.message }]);
+            }
+          }
+        }
+      } else if (data.message) {
         setMessages((prev) => [...prev, { role: "assistant", content: data.message }]);
       }
     } catch (error) {
@@ -101,30 +220,34 @@ export default function ChatPage() {
         <div className="max-w-3xl mx-auto space-y-8">
           <AnimatePresence initial={false}>
             {messages.map((msg, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
-                className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                <div className={`max-w-[80%] ${msg.role === "user" ? "text-right" : "text-left"}`}>
-                  <div
-                    className={`
-                      inline-block px-6 py-4 rounded-[2rem] text-lg font-light leading-relaxed
-                      ${msg.role === "user"
-                        ? "bg-valen-primary/10 border border-valen-primary/20 text-valen-text"
-                        : "glass text-valen-secondary"
-                      }
-                    `}
-                  >
-                    {msg.content}
+              msg.role !== "tool" && (
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5 }}
+                  className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  <div className={`max-w-[80%] ${msg.role === "user" ? "text-right" : "text-left"}`}>
+                    <div
+                      className={`
+                        inline-block px-6 py-4 rounded-[2rem] text-lg font-light leading-relaxed
+                        ${msg.role === "user"
+                          ? "bg-valen-primary/10 border border-valen-primary/20 text-valen-text"
+                          : msg.content?.startsWith("Executing system command")
+                            ? "bg-valen-gold/10 border border-valen-gold/20 text-valen-gold text-sm font-mono"
+                            : "glass text-valen-secondary"
+                        }
+                      `}
+                    >
+                      {msg.content}
+                    </div>
+                    <div className="mt-2 text-[10px] uppercase tracking-widest text-valen-secondary/30">
+                      {msg.role === "user" ? "Your Reflection" : mentor.name}
+                    </div>
                   </div>
-                  <div className="mt-2 text-[10px] uppercase tracking-widest text-valen-secondary/30">
-                    {msg.role === "user" ? "Your Reflection" : mentor.name}
-                  </div>
-                </div>
-              </motion.div>
+                </motion.div>
+              )
             ))}
           </AnimatePresence>
 
@@ -148,21 +271,42 @@ export default function ChatPage() {
       {/* Input area */}
       <div className="p-8 z-10">
         <div className="max-w-3xl mx-auto relative">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSend()}
-            placeholder="Share your thoughts or ask for guidance..."
-            className="w-full glass bg-valen-card/20 rounded-full py-6 pl-8 pr-20 text-valen-text focus:outline-none focus:border-valen-primary/30 transition-all placeholder:text-valen-secondary/40"
-          />
-          <button
-            onClick={handleSend}
-            disabled={!input.trim() || isLoading}
-            className="absolute right-3 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-valen-primary text-valen-bg flex items-center justify-center hover:scale-105 transition-transform disabled:opacity-50"
-          >
-            <Send size={20} />
-          </button>
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSend()}
+                placeholder="Share your thoughts or ask for guidance..."
+                className="w-full glass bg-valen-card/20 rounded-full py-6 pl-8 pr-20 text-valen-text focus:outline-none focus:border-valen-primary/30 transition-all placeholder:text-valen-secondary/40"
+              />
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 flex gap-2">
+                <button
+                  onClick={toggleListening}
+                  className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${isListening ? "bg-valen-primary text-valen-bg animate-pulse" : "text-valen-secondary hover:text-valen-text"}`}
+                >
+                  {isListening ? <Mic size={20} /> : <MicOff size={20} />}
+                </button>
+                <button
+                  onClick={() => handleSend()}
+                  disabled={!input.trim() || isLoading}
+                  className="w-10 h-10 rounded-full bg-valen-primary text-valen-bg flex items-center justify-center hover:scale-105 transition-transform disabled:opacity-50"
+                >
+                  <Send size={20} />
+                </button>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setIsVoiceEnabled(!isVoiceEnabled);
+                if (isVoiceEnabled) window.speechSynthesis.cancel();
+              }}
+              className={`w-14 h-14 rounded-full glass flex items-center justify-center transition-all ${isVoiceEnabled ? "text-valen-gold border-valen-gold/50" : "text-valen-secondary/40"}`}
+            >
+              {isVoiceEnabled ? <Volume2 size={24} /> : <VolumeX size={24} />}
+            </button>
+          </div>
         </div>
         <div className="mt-4 flex justify-center gap-8">
            <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-valen-secondary/40">
