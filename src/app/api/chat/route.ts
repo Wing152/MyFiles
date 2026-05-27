@@ -19,15 +19,34 @@ export async function POST(req: NextRequest) {
         ...messages
       ],
       temperature: 0.7,
-      max_tokens: 1024,
-      stream: false,
+      max_tokens: 2048,
+      stream: true,
     });
 
-    return NextResponse.json({
-      message: response.choices[0].message.content
+    const stream = new ReadableStream({
+      async start(controller) {
+        const encoder = new TextEncoder();
+        try {
+          for await (const chunk of response) {
+            const content = chunk.choices[0]?.delta?.content || "";
+            if (content) {
+              controller.enqueue(encoder.encode(content));
+            }
+          }
+        } catch (err: unknown) {
+          controller.error(err);
+        } finally {
+          controller.close();
+        }
+      },
     });
-  } catch (error: any) {
+
+    return new Response(stream, {
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  } catch (error: unknown) {
     console.error("Chat Error:", error);
-    return NextResponse.json({ error: error.message || "Something went wrong" }, { status: 500 });
+    const errorMessage = error instanceof Error ? error.message : "Something went wrong";
+    return NextResponse.json({ error: errorMessage }, { status: 500 });
   }
 }
