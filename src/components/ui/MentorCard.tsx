@@ -1,42 +1,55 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { GlassCard } from "./GlassCard";
-import { Glow } from "./Glow";
+import { ArrowUpRight, Sparkles } from "lucide-react";
 
 interface MentorCardProps {
   name: string;
   role: string;
   recommendation: string;
-  image?: string;
-  onClick?: () => void;
-  index?: number;
+  index: number;
+  onClick: () => void;
 }
 
-export function MentorCard({ name, role, recommendation, image, onClick, index = 0 }: MentorCardProps) {
+export function MentorCard({ name, role, recommendation, index, onClick }: MentorCardProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 30 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.2, duration: 0.8, ease: "easeOut" }}
-      className="relative group cursor-pointer"
+      transition={{ duration: 0.8, delay: index * 0.1, ease: [0.16, 1, 0.3, 1] }}
+      whileHover={{ y: -8 }}
       onClick={onClick}
+      className="group cursor-pointer relative bg-white rounded-[2.5rem] p-8 border border-valen-border hover:border-valen-primary/30 transition-all duration-500 shadow-sm hover:shadow-2xl overflow-hidden"
     >
-      <Glow color="gold" size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity duration-700 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+      <div className="absolute top-0 right-0 p-8 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="w-10 h-10 rounded-full bg-valen-primary/10 flex items-center justify-center text-valen-primary">
+          <ArrowUpRight size={20} />
+        </div>
+      </div>
 
-      <GlassCard className="h-full border-white/5 group-hover:border-valen-gold/30 group-hover:glow-gold flex flex-col items-center text-center">
-        <div className="w-32 h-32 rounded-full bg-valen-bg border-2 border-valen-gold/20 overflow-hidden mb-6 group-hover:border-valen-gold/50 transition-colors">
-          <div className="w-full h-full bg-gradient-to-br from-valen-gold/10 to-valen-bg flex items-center justify-center text-3xl font-serif text-valen-gold">
-            {name.charAt(0)}
-          </div>
+      <div className="mb-8 relative">
+        <div className="w-20 h-20 rounded-2xl bg-valen-bg-secondary border border-valen-border flex items-center justify-center group-hover:bg-valen-primary/5 transition-colors duration-500">
+          <span className="text-3xl font-serif text-valen-text group-hover:text-valen-primary transition-colors">{name.charAt(0)}</span>
+        </div>
+        <div className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full bg-white border border-valen-border flex items-center justify-center text-valen-gold">
+          <Sparkles size={14} />
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <div>
+          <h3 className="text-2xl font-semibold text-valen-text group-hover:text-valen-primary transition-colors duration-500">{name}</h3>
+          <p className="text-xs uppercase tracking-[0.2em] text-valen-secondary font-medium mt-1">{role}</p>
         </div>
 
-        <h3 className="text-xl font-medium text-valen-text mb-1">{name}</h3>
-        <p className="text-sm text-valen-gold/80 font-medium mb-4 tracking-wide uppercase">{role}</p>
-        <p className="text-valen-secondary text-sm leading-relaxed italic">
-          "{recommendation}"
+        <p className="text-sm text-valen-secondary leading-relaxed font-light">
+          {recommendation}
         </p>
-      </GlassCard>
+
+        <div className="pt-4 flex items-center gap-2 text-[10px] uppercase tracking-widest text-valen-primary font-bold opacity-0 group-hover:opacity-100 transition-all translate-y-2 group-hover:translate-y-0 duration-500">
+          Begin Session
+        </div>
+      </div>
     </motion.div>
   );
 }

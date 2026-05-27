@@ -1,65 +1,85 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
-import { GlassCard } from "@/components/ui/GlassCard";
 import { Glow } from "@/components/ui/Glow";
+import { useStore } from "@/lib/store";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ChevronRight, ArrowLeft } from "lucide-react";
 
 const steps = [
   {
-    question: "What do you seek most right now?",
-    options: ["Wisdom", "Peace", "Purpose", "Growth", "Clarity", "Power"],
-    key: "seek"
+    id: "goals",
+    question: "What is your primary focus right now?",
+    options: ["Building a Legacy", "Finding Inner Peace", "Scientific Discovery", "Strategic Mastery", "Artistic Expression", "Financial Wisdom"],
+    multi: true
   },
   {
-    question: "What kind of life are you trying to build?",
-    options: ["Legacy", "Impact", "Freedom", "Balance", "Discovery"],
-    key: "life"
+    id: "interests",
+    question: "Which areas of life fascinate you most?",
+    options: ["Philosophy", "Physics", "Military History", "Renaissance Art", "Macroeconomics", "Stoicism"],
+    multi: true
   },
   {
-    question: "Choose what matters most.",
-    options: ["Truth", "Soul", "Creation", "Service", "Excellence"],
-    key: "matters"
-  },
-  {
-    question: "What pulls your heart lately?",
-    options: ["Ambition", "Curiosity", "Silence", "Humanity", "Future"],
-    key: "pull"
+    id: "ambitions",
+    question: "Describe your greatest ambition in one sentence.",
+    type: "text",
+    placeholder: "I want to build something that outlasts me..."
   }
 ];
 
 export default function OnboardingPage() {
   const [currentStep, setCurrentStep] = useState(0);
-  const [selections, setSelections] = useState<Record<string, string>>({});
+  const [selectedOptions, setSelectedOptions] = useState<string[]>([]);
+  const [textInput, setTextInput] = useState("");
+  const { setOnboarding } = useStore();
   const router = useRouter();
 
-  const handleSelect = (option: string) => {
-    const key = steps[currentStep].key;
-    setSelections(prev => ({ ...prev, [key]: option }));
+  const step = steps[currentStep];
+
+  const handleNext = () => {
+    if (step.type === "text") {
+      setOnboarding({ ambitions: textInput });
+    } else {
+      if (step.id === "goals") setOnboarding({ goals: selectedOptions });
+      if (step.id === "interests") setOnboarding({ interests: selectedOptions });
+    }
 
     if (currentStep < steps.length - 1) {
-      setTimeout(() => setCurrentStep(currentStep + 1), 400);
+      setCurrentStep(currentStep + 1);
+      setSelectedOptions([]);
     } else {
-      localStorage.setItem("valen_onboarding", JSON.stringify({ ...selections, [key]: option }));
-      setTimeout(() => router.push("/processing"), 600);
+      setOnboarding({ completed: true });
+      router.push("/processing");
+    }
+  };
+
+  const toggleOption = (option: string) => {
+    if (selectedOptions.includes(option)) {
+      setSelectedOptions(selectedOptions.filter(o => o !== option));
+    } else {
+      setSelectedOptions([...selectedOptions, option]);
     }
   };
 
   return (
-    <main className="relative min-h-screen flex items-center justify-center px-6 overflow-hidden">
-      <Glow color="cyan" size="xl" className="opacity-20 top-[-20%] left-[-10%]" />
-      <Glow color="gold" size="xl" className="opacity-10 bottom-[-20%] right-[-10%]" />
+    <main className="relative min-h-screen flex items-center justify-center px-6 overflow-hidden bg-valen-bg">
+      <Glow color="cyan" size="xl" className="opacity-10 top-[-20%] left-[-10%]" />
 
-      <div className="w-full max-w-2xl z-10">
-        <div className="mb-12 flex justify-center gap-2">
-          {steps.map((_, i) => (
-            <div
-              key={i}
-              className={`h-1 w-12 rounded-full transition-all duration-700 ${i <= currentStep ? "bg-valen-primary glow-cyan" : "bg-white/10"}`}
-            />
-          ))}
+      <div className="w-full max-w-3xl z-10">
+        <div className="mb-12 flex justify-between items-center">
+          <div className="flex gap-2">
+            {steps.map((_, i) => (
+              <div
+                key={i}
+                className={`h-1.5 w-16 rounded-full transition-all duration-500 ${i <= currentStep ? "bg-valen-primary" : "bg-valen-border"}`}
+              />
+            ))}
+          </div>
+          <span className="text-xs font-bold text-valen-secondary uppercase tracking-widest">
+            Step {currentStep + 1} of {steps.length}
+          </span>
         </div>
 
         <AnimatePresence mode="wait">
@@ -68,36 +88,66 @@ export default function OnboardingPage() {
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.6, ease: "easeOut" }}
-            className="text-center"
+            transition={{ duration: 0.5, ease: "easeOut" }}
           >
-            <h2 className="text-3xl md:text-4xl font-light text-valen-text mb-12">
-              {steps[currentStep].question}
+            <h2 className="text-4xl font-bold text-valen-text mb-12 leading-tight">
+              {step.question}
             </h2>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              {steps[currentStep].options.map((option) => (
-                <button
-                  key={option}
-                  onClick={() => handleSelect(option)}
-                  className={`
-                    px-6 py-8 rounded-3xl border transition-all duration-300 text-lg font-light
-                    ${selections[steps[currentStep].key] === option
-                      ? "bg-valen-primary/20 border-valen-primary text-valen-primary glow-cyan"
-                      : "bg-valen-card/30 border-white/5 text-valen-secondary hover:bg-valen-card/50 hover:border-white/20 hover:text-valen-text"
-                    }
-                  `}
-                >
-                  {option}
-                </button>
-              ))}
+            {step.type === "text" ? (
+              <div className="space-y-8">
+                <textarea
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  placeholder={step.placeholder}
+                  className="w-full h-40 bg-white border border-valen-border rounded-3xl p-8 text-xl text-valen-text focus:outline-none focus:ring-4 focus:ring-valen-primary/10 transition-all placeholder:text-valen-secondary/30 resize-none shadow-sm"
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {step.options?.map((option) => (
+                  <button
+                    key={option}
+                    onClick={() => toggleOption(option)}
+                    className={`
+                      px-8 py-6 rounded-2xl border text-left transition-all duration-300
+                      ${selectedOptions.includes(option)
+                        ? "bg-valen-primary border-valen-primary text-white shadow-lg shadow-valen-primary/20"
+                        : "bg-white border-valen-border text-valen-secondary hover:border-valen-primary/50 hover:text-valen-text shadow-sm"
+                      }
+                    `}
+                  >
+                    <div className="flex justify-between items-center">
+                      <span className="text-lg font-semibold">{option}</span>
+                      {selectedOptions.includes(option) && <ChevronRight size={20} />}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-12 flex justify-between items-center">
+              <button
+                onClick={() => currentStep > 0 && setCurrentStep(currentStep - 1)}
+                className={`flex items-center gap-2 text-sm font-bold text-valen-secondary hover:text-valen-text transition-colors ${currentStep === 0 ? "invisible" : ""}`}
+              >
+                <ArrowLeft size={16} /> Back
+              </button>
+
+              <Button
+                onClick={handleNext}
+                disabled={step.type === "text" ? !textInput.trim() : selectedOptions.length === 0}
+                className="px-10 py-5"
+              >
+                {currentStep === steps.length - 1 ? "Complete Alignment" : "Continue"}
+              </Button>
             </div>
           </motion.div>
         </AnimatePresence>
       </div>
 
-      <div className="absolute bottom-10 text-[10px] uppercase tracking-[0.4em] text-valen-secondary/30">
-        The Ritual of Alignment
+      <div className="absolute bottom-10 left-1/2 -translate-x-1/2 text-[10px] uppercase tracking-[0.4em] text-valen-secondary/40 font-bold">
+        Neural Architecture Synchronization
       </div>
     </main>
   );
