@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Valen AI Assistant
+Comment=AI assistant that speaks, listens, and helps you with your Linux system.
+Exec=$(pwd)/start-assistant.sh
+Icon=utilities-terminal
+Terminal=false
+Type=Application
+Categories=Utility;Assistant;
+StartupNotify=true
+Path=$(pwd)
